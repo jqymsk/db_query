@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dir:*)",
+      "Bash(make setup:*)",
+      "Bash(python3.12:*)",
+      "Bash(uv --version:*)",
+      "Bash(uv sync:*)",
+      "Bash(ls:*)",
+      "Bash(python -m pip install:*)",
+      "Bash(npm install:*)",
+      "Bash(python -m alembic:*)",
+      "Bash(python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000)"
+    ]
+  }
+}
