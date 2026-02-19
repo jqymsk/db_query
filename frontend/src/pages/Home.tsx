@@ -108,9 +108,23 @@ export const Home: React.FC = () => {
     }
   };
 
-  // 执行查询并导出
-  const handleExecuteAndExport = async (format: "csv" | "json") => {
-    if (!selectedDatabase || !sql.trim()) {
+  const downloadBinaryFile = (content: string, filename: string, format: "csv" | "json") => {
+    const binaryContent = atob(content);
+    const bytes = new Uint8Array(binaryContent.length);
+    for (let i = 0; i < binaryContent.length; i++) {
+      bytes[i] = binaryContent.charCodeAt(i);
+    }
+    const mimeType = format === "csv" ? "text/csv;charset=utf-8;" : "application/json;charset=utf-8;";
+    const blob = new Blob([bytes], { type: mimeType });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+
+  const executeAndExport = async (sqlText: string, format: "csv" | "json") => {
+    if (!selectedDatabase || !sqlText.trim()) {
       message.warning("Please enter a SQL query");
       return;
     }
@@ -123,7 +137,7 @@ export const Home: React.FC = () => {
         export: { filename: string; content: string; fileSize: number };
       }>(
         `/api/v1/dbs/${selectedDatabase}/query-and-export`,
-        { sql: sql.trim(), exportFormat: format }
+        { sql: sqlText.trim(), exportFormat: format }
       );
 
       setQueryResult(response.data.queryResult);
@@ -131,28 +145,18 @@ export const Home: React.FC = () => {
         `Query executed - ${response.data.queryResult.rowCount} rows in ${response.data.queryResult.executionTimeMs}ms`
       );
 
-      // 下载导出文件
-      const { filename, content } = response.data.export;
-      const binaryContent = atob(content);
-      const bytes = new Uint8Array(binaryContent.length);
-      for (let i = 0; i < binaryContent.length; i++) {
-        bytes[i] = binaryContent.charCodeAt(i);
-      }
-      const blob = new Blob([bytes], {
-        type: format === "csv" ? "text/csv;charset=utf-8;" : "application/json;charset=utf-8;"
-      });
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = filename;
-      link.click();
-      URL.revokeObjectURL(link.href);
-      message.success(`Exported to ${filename}`);
+      downloadBinaryFile(response.data.export.content, response.data.export.filename, format);
+      message.success(`Exported to ${response.data.export.filename}`);
     } catch (error: any) {
       message.error(error.response?.data?.detail || "Query and export failed");
       setQueryResult(null);
     } finally {
       setExecuting(false);
     }
+  };
+
+  const handleExecuteAndExport = (format: "csv" | "json") => {
+    executeAndExport(sql, format);
   };
 
   const handleTableClick = (table: TableMetadata) => {
@@ -210,13 +214,11 @@ export const Home: React.FC = () => {
       setSql(response.data.sql);
       setActiveTab("manual"); // Switch to manual tab to show generated SQL
 
-      // 如果检测到导出意图，自动执行查询并导出
       if (response.data.exportIntent?.shouldExport && response.data.exportIntent.format) {
         const format = response.data.exportIntent.format as "csv" | "json";
         message.success(`SQL generated! Detected export intent, executing and exporting as ${format.toUpperCase()}...`);
-        // 延迟执行以确保 SQL 已更新
         setTimeout(() => {
-          handleExecuteAndExportWithSql(response.data.sql, format);
+          executeAndExport(response.data.sql, format);
         }, 100);
       } else {
         message.success("SQL generated successfully! You can now edit and execute it.");
@@ -230,82 +232,29 @@ export const Home: React.FC = () => {
     }
   };
 
-  // 使用指定 SQL 执行查询并导出
-  const handleExecuteAndExportWithSql = async (sqlText: string, format: "csv" | "json") => {
-    if (!selectedDatabase || !sqlText.trim()) return;
-
-    setExecuting(true);
-    setShowExportPrompt(false);
-    try {
-      const response = await apiClient.post<{
-        queryResult: QueryResult;
-        export: { filename: string; content: string; fileSize: number };
-      }>(
-        `/api/v1/dbs/${selectedDatabase}/query-and-export`,
-        { sql: sqlText.trim(), exportFormat: format }
-      );
-
-      setQueryResult(response.data.queryResult);
-      message.success(
-        `Query executed - ${response.data.queryResult.rowCount} rows in ${response.data.queryResult.executionTimeMs}ms`
-      );
-
-      // 下载导出文件
-      const { filename, content } = response.data.export;
-      const binaryContent = atob(content);
-      const bytes = new Uint8Array(binaryContent.length);
-      for (let i = 0; i < binaryContent.length; i++) {
-        bytes[i] = binaryContent.charCodeAt(i);
-      }
-      const blob = new Blob([bytes], {
-        type: format === "csv" ? "text/csv;charset=utf-8;" : "application/json;charset=utf-8;"
-      });
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = filename;
-      link.click();
-      URL.revokeObjectURL(link.href);
-      message.success(`Exported to ${filename}`);
-    } catch (error: any) {
-      message.error(error.response?.data?.detail || "Query and export failed");
-      setQueryResult(null);
-    } finally {
-      setExecuting(false);
-    }
+  const downloadFile = (content: string, filename: string, mimeType: string) => {
+    const blob = new Blob([content], { type: mimeType });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(link.href);
   };
 
-  const handleExportCSV = () => {
-    if (!queryResult || queryResult.rows.length === 0) {
-      message.warning("No data to export");
-      return;
-    }
-
-    // Warn if result is large
-    if (queryResult.rows.length > 10000) {
-      Modal.confirm({
-        title: "Large Dataset Warning",
-        icon: <ExclamationCircleOutlined />,
-        content: `You are about to export ${queryResult.rowCount.toLocaleString()} rows. This may take a while and consume memory. Continue?`,
-        onOk: () => exportToCSV(),
-      });
-    } else {
-      exportToCSV();
-    }
+  const generateTimestamp = (): string => {
+    return new Date().toISOString().replace(/[:.]/g, "-").slice(0, -5);
   };
 
   const exportToCSV = () => {
     if (!queryResult) return;
 
-    // Generate CSV content
     const headers = queryResult.columns.map((col) => col.name);
     const csvRows = [headers.join(",")];
 
     queryResult.rows.forEach((row) => {
       const values = headers.map((header) => {
         const value = row[header];
-        // Handle null/undefined
         if (value === null || value === undefined) return "";
-        // Escape quotes and wrap in quotes if contains comma or quote
         const stringValue = String(value);
         if (stringValue.includes(",") || stringValue.includes('"') || stringValue.includes("\n")) {
           return `"${stringValue.replace(/"/g, '""')}"`;
@@ -315,48 +264,35 @@ export const Home: React.FC = () => {
       csvRows.push(values.join(","));
     });
 
-    const csvContent = csvRows.join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const link = document.createElement("a");
-    const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, -5);
-    link.href = URL.createObjectURL(blob);
-    link.download = `${selectedDatabase}_${timestamp}.csv`;
-    link.click();
-    URL.revokeObjectURL(link.href);
+    downloadFile(csvRows.join("\n"), `${selectedDatabase}_${generateTimestamp()}.csv`, "text/csv;charset=utf-8;");
     message.success(`Exported ${queryResult.rowCount} rows to CSV`);
-  };
-
-  const handleExportJSON = () => {
-    if (!queryResult || queryResult.rows.length === 0) {
-      message.warning("No data to export");
-      return;
-    }
-
-    // Warn if result is large
-    if (queryResult.rows.length > 10000) {
-      Modal.confirm({
-        title: "Large Dataset Warning",
-        icon: <ExclamationCircleOutlined />,
-        content: `You are about to export ${queryResult.rowCount.toLocaleString()} rows. This may take a while and consume memory. Continue?`,
-        onOk: () => exportToJSON(),
-      });
-    } else {
-      exportToJSON();
-    }
   };
 
   const exportToJSON = () => {
     if (!queryResult) return;
 
-    const jsonContent = JSON.stringify(queryResult.rows, null, 2);
-    const blob = new Blob([jsonContent], { type: "application/json;charset=utf-8;" });
-    const link = document.createElement("a");
-    const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, -5);
-    link.href = URL.createObjectURL(blob);
-    link.download = `${selectedDatabase}_${timestamp}.json`;
-    link.click();
-    URL.revokeObjectURL(link.href);
+    downloadFile(JSON.stringify(queryResult.rows, null, 2), `${selectedDatabase}_${generateTimestamp()}.json`, "application/json;charset=utf-8;");
     message.success(`Exported ${queryResult.rowCount} rows to JSON`);
+  };
+
+  const handleExport = (format: "csv" | "json") => {
+    if (!queryResult || queryResult.rows.length === 0) {
+      message.warning("No data to export");
+      return;
+    }
+
+    const exportFn = format === "csv" ? exportToCSV : exportToJSON;
+
+    if (queryResult.rows.length > 10000) {
+      Modal.confirm({
+        title: "Large Dataset Warning",
+        icon: <ExclamationCircleOutlined />,
+        content: `You are about to export ${queryResult.rowCount.toLocaleString()} rows. This may take a while and consume memory. Continue?`,
+        onOk: exportFn,
+      });
+    } else {
+      exportFn();
+    }
   };
 
   const tableColumns =
@@ -737,11 +673,7 @@ export const Home: React.FC = () => {
               visible={showExportPrompt}
               rowCount={queryResult.rowCount}
               onExport={(format) => {
-                if (format === "csv") {
-                  handleExportCSV();
-                } else {
-                  handleExportJSON();
-                }
+                handleExport(format);
                 setShowExportPrompt(false);
               }}
               onDismiss={() => setShowExportPrompt(false)}
@@ -775,14 +707,14 @@ export const Home: React.FC = () => {
               <Space size={8}>
                 <Button
                   size="small"
-                  onClick={handleExportCSV}
+                  onClick={() => handleExport("csv")}
                   style={{ fontSize: 12, fontWeight: 700 }}
                 >
                   EXPORT CSV
                 </Button>
                 <Button
                   size="small"
-                  onClick={handleExportJSON}
+                  onClick={() => handleExport("json")}
                   style={{ fontSize: 12, fontWeight: 700 }}
                 >
                   EXPORT JSON

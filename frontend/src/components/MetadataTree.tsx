@@ -1,6 +1,6 @@
 /** Database metadata tree view component with search and click support. */
 
-import React, { useMemo } from "react";
+import React, { useMemo, useCallback } from "react";
 import { Tree, Tag, Typography } from "antd";
 import { DatabaseMetadata, TableMetadata } from "../types/metadata";
 
@@ -19,7 +19,7 @@ export const MetadataTree: React.FC<MetadataTreeProps> = ({
 }) => {
   const { tables, views } = metadata;
 
-  const filterItems = (items: TableMetadata[]) => {
+  const filterItems = useCallback((items: TableMetadata[]) => {
     if (!searchText) return items;
     const lowerSearch = searchText.toLowerCase();
     return items.filter(
@@ -27,9 +27,9 @@ export const MetadataTree: React.FC<MetadataTreeProps> = ({
         item.name.toLowerCase().includes(lowerSearch) ||
         item.columns.some((col) => col.name.toLowerCase().includes(lowerSearch))
     );
-  };
+  }, [searchText]);
 
-  const buildTreeData = (items: TableMetadata[], type: "table" | "view") => {
+  const buildTreeData = useCallback((items: TableMetadata[], type: "table" | "view") => {
     const filtered = filterItems(items);
     return filtered.map((item) => ({
       title: (
@@ -81,7 +81,7 @@ export const MetadataTree: React.FC<MetadataTreeProps> = ({
         isLeaf: true,
       })),
     }));
-  };
+  }, [filterItems, onTableClick]);
 
   const treeData = useMemo(
     () => [
@@ -96,7 +96,7 @@ export const MetadataTree: React.FC<MetadataTreeProps> = ({
         children: buildTreeData(views, "view"),
       },
     ],
-    [tables, views, searchText]
+    [tables, views, filterItems, buildTreeData]
   );
 
   return (
